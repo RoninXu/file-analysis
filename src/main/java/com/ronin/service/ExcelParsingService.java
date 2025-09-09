@@ -44,6 +44,12 @@ public class ExcelParsingService {
     @Autowired
     private KafkaTemplate<String, DataRecord> kafkaTemplate;
 
+    @Autowired
+    private DistributedLockService distributedLockService;
+
+    @Autowired
+    private DependencyCacheManager dependencyCacheManager;
+
     public CompletableFuture<String> parseExcelFileAsync(FileUploadRecord fileRecord) {
         return CompletableFuture.supplyAsync(() -> {
             try {
@@ -56,50 +62,70 @@ public class ExcelParsingService {
     }
 
     public String parseExcelFile(FileUploadRecord fileRecord) {
-        String taskId = UUID.randomUUID().toString();
+        String fileId = fileRecord.getUploadId();
         
-        try {
-            log.info("开始解析Excel文件: uploadId={}, taskId={}, fileName={}", 
-                    fileRecord.getUploadId(), taskId, fileRecord.getFileName());
-
-            // 创建任务进度记录
-            TaskProgress taskProgress = new TaskProgress();
-            taskProgress.setTaskId(taskId);
-            taskProgress.setFileUploadId(fileRecord.getId());
-            taskProgress.setTaskType(TaskProgress.TaskType.PARSING);
-            taskProgress.setStatus(TaskProgress.TaskStatus.RUNNING);
-            taskProgress.setTotalRecords(0);
-            taskProgress.setProcessedRecords(0);
-            taskProgress.setSuccessRecords(0);
-            taskProgress.setFailedRecords(0);
-            taskProgress.setStartedTime(LocalDateTime.now());
-
-            taskProgressMapper.insert(taskProgress);
-
-            // 初始化Redis进度缓存
-            initializeTaskProgressCache(taskId, taskProgress);
-
-            // 流式解析Excel文件
-            parseExcelWithListener(fileRecord.getS3Key(), taskId);
-
-            // 更新任务状态为完成
-            taskProgressMapper.updateStatus(taskId, TaskProgress.TaskStatus.COMPLETED);
-            updateTaskProgressCache(taskId, "status", "COMPLETED");
-            updateTaskProgressCache(taskId, "completed_time", System.currentTimeMillis());
-
-            log.info("Excel文件解析完成: taskId={}, uploadId={}", taskId, fileRecord.getUploadId());
-            return taskId;
-
-        } catch (Exception e) {
-            log.error("解析Excel文件失败: uploadId={}, taskId={}", fileRecord.getUploadId(), taskId, e);
+        // 使用分布式锁确保同一文件只能被一个实例解析
+        return distributedLockService.executeWithFileParsingLock(fileId, Duration.ofMinutes(30), () -> {
+            String taskId = UUID.randomUUID().toString();
             
-            // 更新任务状态为失败
-            taskProgressMapper.updateStatus(taskId, TaskProgress.TaskStatus.FAILED);
-            updateTaskProgressCache(taskId, "status", "FAILED");
-            updateTaskProgressCache(taskId, "error_message", e.getMessage());
+            try {
+                log.info("获取文件解析锁成功，开始解析Excel文件: uploadId={}, taskId={}, fileName={}", 
+                        fileRecord.getUploadId(), taskId, fileRecord.getFileName());
 
-            throw new RuntimeException("解析Excel文件失败", e);
-        }
+                // 检查文件是否已经在解析中
+                if (isFileAlreadyBeingParsed(fileId)) {
+                    log.warn("文件已在其他任务中解析: uploadId={}", fileId);
+                    throw new IllegalStateException("文件正在解析中，请稍后重试");
+                }
+
+                // 创建任务进度记录
+                TaskProgress taskProgress = new TaskProgress();
+                taskProgress.setTaskId(taskId);
+                taskProgress.setFileUploadId(fileRecord.getId());
+                taskProgress.setTaskType(TaskProgress.TaskType.PARSING);
+                taskProgress.setStatus(TaskProgress.TaskStatus.RUNNING);
+                taskProgress.setTotalRecords(0);
+                taskProgress.setProcessedRecords(0);
+                taskProgress.setSuccessRecords(0);
+                taskProgress.setFailedRecords(0);
+                taskProgress.setStartedTime(LocalDateTime.now());
+
+                taskProgressMapper.insert(taskProgress);
+
+                // 初始化Redis进度缓存
+                initializeTaskProgressCache(taskId, taskProgress);
+
+                // 标记文件正在解析
+                markFileAsParsing(fileId, taskId);
+
+                // 流式解析Excel文件
+                parseExcelWithListener(fileRecord.getS3Key(), taskId);
+
+                // 更新任务状态为完成
+                taskProgressMapper.updateStatus(taskId, TaskProgress.TaskStatus.COMPLETED);
+                updateTaskProgressCache(taskId, "status", "COMPLETED");
+                updateTaskProgressCache(taskId, "completed_time", System.currentTimeMillis());
+
+                // 清除解析标记
+                clearFileParsingMark(fileId);
+
+                log.info("Excel文件解析完成: taskId={}, uploadId={}", taskId, fileRecord.getUploadId());
+                return taskId;
+
+            } catch (Exception e) {
+                log.error("解析Excel文件失败: uploadId={}, taskId={}", fileRecord.getUploadId(), taskId, e);
+                
+                // 清除解析标记
+                clearFileParsingMark(fileId);
+                
+                // 更新任务状态为失败
+                taskProgressMapper.updateStatus(taskId, TaskProgress.TaskStatus.FAILED);
+                updateTaskProgressCache(taskId, "status", "FAILED");
+                updateTaskProgressCache(taskId, "error_message", e.getMessage());
+
+                throw new RuntimeException("解析Excel文件失败", e);
+            }
+        });
     }
 
     private void parseExcelWithListener(String s3Key, String taskId) throws Exception {
@@ -133,8 +159,9 @@ public class ExcelParsingService {
         progressMap.put("start_time", String.valueOf(System.currentTimeMillis()));
         progressMap.put("last_update", String.valueOf(System.currentTimeMillis()));
 
-        redisUtil.hmset(key, progressMap);
-        redisUtil.expire(key, 7 * 24 * 60 * 60); // 7天过期
+        Map<String, Object> progressMapObj = new HashMap<>(progressMap);
+        redisUtil.hmset(key, progressMapObj);
+        redisUtil.expire(key, Duration.ofSeconds(7 * 24 * 60 * 60)); // 7天过期
     }
 
     private void updateTaskProgressCache(String taskId, String field, Object value) {
@@ -146,7 +173,7 @@ public class ExcelParsingService {
     public TaskProgress getTaskProgress(String taskId) {
         // 先从Redis获取实时进度
         String key = TASK_PROGRESS_PREFIX + taskId;
-        Map<Object, Object> progressMap = redisUtil.hmget(key);
+        Map<Object, Object> progressMap = redisUtil.hgetAll(key);
         
         if (progressMap != null && !progressMap.isEmpty()) {
             TaskProgress progress = new TaskProgress();
@@ -296,7 +323,39 @@ public class ExcelParsingService {
     }
 
     private void cacheDependencyData(DataRecord data) {
-        String key = DEPENDENCY_PREFIX + data.getBusinessId();
-        redisUtil.setex(key, data, 24 * 60 * 60); // 24小时过期
+        // 使用新的依赖缓存管理器
+        dependencyCacheManager.cacheDependencyData(data, "parsing-task");
+    }
+
+    private boolean isFileAlreadyBeingParsed(String fileId) {
+        String key = "file:parsing:" + fileId;
+        return redisUtil.hasKey(key);
+    }
+
+    private void markFileAsParsing(String fileId, String taskId) {
+        String key = "file:parsing:" + fileId;
+        Map<String, String> parsingInfo = new HashMap<>();
+        parsingInfo.put("taskId", taskId);
+        parsingInfo.put("startTime", String.valueOf(System.currentTimeMillis()));
+        parsingInfo.put("instanceId", getInstanceId());
+        
+        Map<String, Object> parsingInfoObj = new HashMap<>(parsingInfo);
+        redisUtil.hmset(key, parsingInfoObj);
+        redisUtil.expire(key, Duration.ofSeconds(2 * 60 * 60)); // 2小时过期
+    }
+
+    private void clearFileParsingMark(String fileId) {
+        String key = "file:parsing:" + fileId;
+        redisUtil.del(key);
+    }
+
+    private String getInstanceId() {
+        // 获取当前实例ID，可以使用IP+端口或其他唯一标识
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName() + ":" + 
+                   System.getProperty("server.port", "8080");
+        } catch (Exception e) {
+            return "instance-" + System.currentTimeMillis();
+        }
     }
 }

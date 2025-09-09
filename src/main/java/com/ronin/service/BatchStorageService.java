@@ -1,15 +1,19 @@
 package com.ronin.service;
 
+import com.ronin.mapper.DataProcessingResultMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import javax.annotation.PostConstruct;
 import javax.annotation.PreDestroy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
+import java.util.stream.Collectors;
 
 @Service
 public class BatchStorageService {
@@ -19,9 +23,13 @@ public class BatchStorageService {
     @Value("${business.file-processing.batch-size:1000}")
     private int batchSize;
 
+    @Autowired
+    private DataProcessingResultMapper dataProcessingResultMapper;
+
     private final BlockingQueue<DataProcessingService.ProcessingResult> batchQueue = new LinkedBlockingQueue<>();
     private ScheduledExecutorService scheduledExecutor;
     private volatile boolean running = true;
+    private volatile String currentTaskId = "unknown";
 
     @PostConstruct
     public void startBatchProcessor() {
@@ -59,6 +67,14 @@ public class BatchStorageService {
             log.info("处理关闭时剩余的批量数据: {}", batchQueue.size());
             processBatch();
         }
+    }
+
+    /**
+     * 设置当前任务ID
+     */
+    public void setCurrentTaskId(String taskId) {
+        this.currentTaskId = taskId;
+        log.debug("设置批量存储任务ID: {}", taskId);
     }
 
     /**
@@ -148,19 +164,32 @@ public class BatchStorageService {
     /**
      * 存储成功的处理结果
      */
+    @Transactional
     private void storeSuccessResults(List<DataProcessingService.ProcessingResult> results) {
         try {
             log.debug("存储成功处理结果: count={}", results.size());
             
-            // TODO: 实现批量插入到数据库的逻辑
-            // 这里应该使用 DataResultMapper 进行批量插入
-            
-            for (DataProcessingService.ProcessingResult result : results) {
-                // 模拟存储逻辑
-                storeSuccessResult(result);
+            // 转换为数据库实体
+            List<DataProcessingResultMapper.DataProcessingResultEntity> entities = results.stream()
+                    .map(result -> {
+                        DataProcessingResultMapper.DataProcessingResultEntity entity = 
+                                DataProcessingResultMapper.DataProcessingResultEntity.fromProcessingResult(result);
+                        entity.setTaskId(currentTaskId);
+                        return entity;
+                    })
+                    .collect(Collectors.toList());
+
+            // 分批进行批量插入，避免单次插入过多数据
+            int insertBatchSize = Math.min(batchSize, 500); // 限制单次批量插入数量
+            for (int i = 0; i < entities.size(); i += insertBatchSize) {
+                int endIndex = Math.min(i + insertBatchSize, entities.size());
+                List<DataProcessingResultMapper.DataProcessingResultEntity> subList = entities.subList(i, endIndex);
+                
+                int insertedCount = dataProcessingResultMapper.batchInsert(subList);
+                log.debug("批量插入成功结果: 请求={}, 实际插入={}", subList.size(), insertedCount);
             }
             
-            log.debug("成功处理结果存储完成: count={}", results.size());
+            log.info("成功处理结果存储完成: count={}", results.size());
             
         } catch (Exception e) {
             log.error("存储成功处理结果失败: count={}", results.size(), e);
@@ -171,18 +200,33 @@ public class BatchStorageService {
     /**
      * 存储失败的处理结果
      */
+    @Transactional
     private void storeFailedResults(List<DataProcessingService.ProcessingResult> results) {
         try {
             log.debug("存储失败处理结果: count={}", results.size());
             
-            // TODO: 实现失败数据的存储逻辑
-            // 可能需要存储到错误表或发送到错误处理队列
-            
-            for (DataProcessingService.ProcessingResult result : results) {
-                storeFailedResult(result);
+            // 转换为数据库实体，失败的结果也要存储便于排查问题
+            List<DataProcessingResultMapper.DataProcessingResultEntity> entities = results.stream()
+                    .map(result -> {
+                        DataProcessingResultMapper.DataProcessingResultEntity entity = 
+                                DataProcessingResultMapper.DataProcessingResultEntity.fromProcessingResult(result);
+                        entity.setTaskId(currentTaskId);
+                        entity.setProcessingStatus("FAILED");
+                        return entity;
+                    })
+                    .collect(Collectors.toList());
+
+            // 分批进行批量插入
+            int insertBatchSize = Math.min(batchSize, 500);
+            for (int i = 0; i < entities.size(); i += insertBatchSize) {
+                int endIndex = Math.min(i + insertBatchSize, entities.size());
+                List<DataProcessingResultMapper.DataProcessingResultEntity> subList = entities.subList(i, endIndex);
+                
+                int insertedCount = dataProcessingResultMapper.batchInsert(subList);
+                log.debug("批量插入失败结果: 请求={}, 实际插入={}", subList.size(), insertedCount);
             }
             
-            log.debug("失败处理结果存储完成: count={}", results.size());
+            log.info("失败处理结果存储完成: count={}", results.size());
             
         } catch (Exception e) {
             log.error("存储失败处理结果失败: count={}", results.size(), e);

@@ -28,7 +28,7 @@ public class DataProcessingConsumer {
     @KafkaListener(topics = "data-processing", groupId = "data-processor-group")
     public void processDataRecord(
             @Payload DataRecord record,
-            @Header(KafkaHeaders.RECEIVED_PARTITION_ID) int partition,
+            @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
             @Header(KafkaHeaders.RECEIVED_TOPIC) String topic,
             @Header(KafkaHeaders.RECEIVED_TIMESTAMP) long timestamp,
             Acknowledgment acknowledgment) {
@@ -68,7 +68,7 @@ public class DataProcessingConsumer {
     @KafkaListener(topics = "data-retry", groupId = "data-retry-group")
     public void processRetryRecord(
             @Payload DataRecord record,
-            @Header(KafkaHeaders.RECEIVED_PARTITION_ID) int partition,
+            @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
             Acknowledgment acknowledgment) {
 
         log.info("收到重试数据处理消息: businessId={}, partition={}", record.getBusinessId(), partition);
@@ -89,7 +89,7 @@ public class DataProcessingConsumer {
     @KafkaListener(topics = "task-status-updates", groupId = "task-status-group")
     public void processTaskStatusUpdate(
             @Payload String statusMessage,
-            @Header(KafkaHeaders.RECEIVED_PARTITION_ID) int partition,
+            @Header(KafkaHeaders.RECEIVED_PARTITION) int partition,
             Acknowledgment acknowledgment) {
 
         log.debug("收到任务状态更新消息: partition={}, message={}", partition, statusMessage);

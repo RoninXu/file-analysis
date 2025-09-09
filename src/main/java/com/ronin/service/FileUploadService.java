@@ -1,13 +1,17 @@
 package com.ronin.service;
 
+import com.ronin.event.FileUploadCompletedEvent;
 import com.ronin.model.ChunkUploadRequest;
 import com.ronin.model.FileUploadRecord;
+import com.ronin.model.FileProcessingMessage;
 import com.ronin.model.UploadProgress;
 import com.ronin.mapper.FileUploadMapper;
 import com.ronin.util.RedisUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -29,6 +33,12 @@ public class FileUploadService {
     @Autowired
     private S3FileService s3FileService;
 
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    private KafkaTemplate<String, FileProcessingMessage> kafkaTemplate;
+
     public String initializeUpload(String fileName, Long fileSize, Integer totalChunks) {
         String uploadId = UUID.randomUUID().toString();
         
@@ -49,7 +59,7 @@ public class FileUploadService {
         }
         redisUtil.hset(chunkKey, "total_chunks", totalChunks.toString());
         redisUtil.hset(chunkKey, "completed_chunks", "0");
-        redisUtil.expire(chunkKey, 24 * 60 * 60); // 24小时过期
+        redisUtil.expire(chunkKey, Duration.ofSeconds(24 * 60 * 60)); // 24小时过期
         
         // 初始化进度
         UploadProgress progress = new UploadProgress(0, totalChunks);
@@ -131,11 +141,18 @@ public class FileUploadService {
                     updateUploadProgress(uploadId, progress);
                 }
                 
+                // 获取完整的文件记录
+                FileUploadRecord completedRecord = fileUploadMapper.findByUploadId(uploadId);
+                
                 // 清理Redis中的临时数据
                 String chunkKey = CHUNK_STATUS_PREFIX + uploadId;
                 redisUtil.del(chunkKey);
                 
                 log.info("文件合并成功: uploadId={}, s3Key={}", uploadId, finalS3Key);
+                
+                // 触发文件处理流程
+                triggerFileProcessing(uploadId, completedRecord, finalS3Key, fileName, totalChunks);
+                
                 return true;
             } else {
                 // 合并失败，更新状态
@@ -182,5 +199,47 @@ public class FileUploadService {
 
     private String generateFinalS3Key(String uploadId, String fileName) {
         return String.format("uploads/files/%s/%s", uploadId, fileName);
+    }
+
+    /**
+     * 触发文件处理流程
+     * 采用多重机制确保处理任务被触发：
+     * 1. 发布Spring事件（同步处理）
+     * 2. 发送Kafka消息（异步处理）
+     */
+    private void triggerFileProcessing(String uploadId, FileUploadRecord fileRecord, 
+                                     String s3Key, String fileName, Integer totalChunks) {
+        try {
+            // 1. 发布Spring事件 - 用于同步处理
+            if (fileRecord != null) {
+                FileUploadCompletedEvent event = new FileUploadCompletedEvent(this, uploadId, fileRecord);
+                eventPublisher.publishEvent(event);
+                log.info("发布文件上传完成事件: uploadId={}", uploadId);
+            }
+
+            // 2. 发送Kafka消息 - 用于异步处理
+            FileProcessingMessage message = new FileProcessingMessage(uploadId, fileName, s3Key);
+            message.setFileSize(fileRecord != null ? fileRecord.getFileSize() : null);
+            message.setTotalChunks(totalChunks);
+            
+            // 根据文件大小设置优先级
+            if (fileRecord != null && fileRecord.getFileSize() != null) {
+                if (fileRecord.getFileSize() > 100 * 1024 * 1024) { // 100MB以上为低优先级
+                    message.setPriority(8);
+                } else if (fileRecord.getFileSize() > 10 * 1024 * 1024) { // 10MB-100MB为中优先级
+                    message.setPriority(5);
+                } else { // 10MB以下为高优先级
+                    message.setPriority(2);
+                }
+            }
+
+            kafkaTemplate.send("file-processing-topic", uploadId, message);
+            log.info("发送文件处理消息到Kafka: uploadId={}, priority={}", uploadId, message.getPriority());
+
+        } catch (Exception e) {
+            log.error("触发文件处理流程失败: uploadId={}", uploadId, e);
+            // 即使触发失败，也不影响文件上传的成功状态
+            // 可以依赖定时任务作为兜底机制
+        }
     }
 }

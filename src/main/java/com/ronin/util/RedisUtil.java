@@ -350,4 +350,73 @@ public class RedisUtil {
         String key = "retry:queue:delayed";
         redisTemplate.opsForZSet().remove(key, retryKey);
     }
+
+    // =============================缺失的方法实现=============================
+
+    public void setex(String key, Object value, int seconds) {
+        set(key, value, Duration.ofSeconds(seconds));
+    }
+
+    public List<Object> mget(List<String> keys) {
+        try {
+            return redisTemplate.opsForValue().multiGet(keys);
+        } catch (Exception e) {
+            log.error("批量获取缓存失败, keys: {}", keys, e);
+            return null;
+        }
+    }
+
+    public Set<String> keys(String pattern) {
+        try {
+            return redisTemplate.keys(pattern);
+        } catch (Exception e) {
+            log.error("获取匹配keys失败, pattern: {}", pattern, e);
+            return null;
+        }
+    }
+
+    public boolean del(String key) {
+        return delete(key);
+    }
+
+    public boolean hasKey(String key) {
+        return exists(key);
+    }
+
+    public Long incr(String key) {
+        try {
+            return redisTemplate.opsForValue().increment(key);
+        } catch (Exception e) {
+            log.error("递增操作失败, key: {}", key, e);
+            return null;
+        }
+    }
+
+    public List<Object> hmget(String key, String... hashKeys) {
+        try {
+            return redisTemplate.opsForHash().multiGet(key, List.of(hashKeys));
+        } catch (Exception e) {
+            log.error("批量获取Hash值失败, key: {}, hashKeys: {}", key, List.of(hashKeys), e);
+            return null;
+        }
+    }
+
+    public List<Object> hmget(String key) {
+        try {
+            Map<Object, Object> allEntries = hgetAll(key);
+            return allEntries != null ? allEntries.values().stream().toList() : null;
+        } catch (Exception e) {
+            log.error("获取Hash所有值失败, key: {}", key, e);
+            return null;
+        }
+    }
+
+    public boolean srem(String key, Object value) {
+        try {
+            return redisTemplate.opsForSet().remove(key, value) > 0;
+        } catch (Exception e) {
+            log.error("删除Set元素失败, key: {}, value: {}", key, value, e);
+            return false;
+        }
+    }
 }

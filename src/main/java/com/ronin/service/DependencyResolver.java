@@ -21,31 +21,44 @@ public class DependencyResolver {
     @Autowired
     private RedisUtil redisUtil;
 
-    public Map<String, Object> resolveDependencies(DataRecord record) throws DataProcessingService.DependencyNotReadyException {
-        Map<String, Object> dependencies = new HashMap<>();
-        List<String> missingDependencies = new ArrayList<>();
+    @Autowired
+    private DependencyCacheManager dependencyCacheManager;
 
+    public Map<String, Object> resolveDependencies(DataRecord record) throws DataProcessingService.DependencyNotReadyException {
         if (record.getDependencyIds() == null || record.getDependencyIds().isEmpty()) {
-            return dependencies;
+            return new HashMap<>();
         }
 
-        for (String dependencyId : record.getDependencyIds()) {
-            Object dependencyData = getDependencyData(dependencyId);
+        // 检查循环依赖
+        if (dependencyCacheManager.hasCircularDependency(record.getBusinessId(), record.getDependencyIds())) {
+            log.error("检测到循环依赖: businessId={}, dependencies={}", 
+                     record.getBusinessId(), record.getDependencyIds());
+            throw new DataProcessingService.DependencyNotReadyException(
+                    "检测到循环依赖: " + record.getBusinessId(), record.getDependencyIds());
+        }
 
-            if (dependencyData == null) {
+        // 批量获取依赖数据
+        Map<String, DataRecord> dependencyRecords = dependencyCacheManager.batchGetDependencyData(record.getDependencyIds());
+        
+        // 检查遗漏的依赖
+        List<String> missingDependencies = new ArrayList<>();
+        for (String dependencyId : record.getDependencyIds()) {
+            if (!dependencyRecords.containsKey(dependencyId)) {
                 missingDependencies.add(dependencyId);
-                log.debug("依赖数据未找到: businessId={}, dependencyId={}", record.getBusinessId(), dependencyId);
-            } else {
-                dependencies.put(dependencyId, dependencyData);
-                log.debug("找到依赖数据: businessId={}, dependencyId={}", record.getBusinessId(), dependencyId);
             }
         }
 
         if (!missingDependencies.isEmpty()) {
+            log.debug("依赖数据未就绪: businessId={}, missingDependencies={}", 
+                     record.getBusinessId(), missingDependencies);
             String message = String.format("依赖数据未就绪: businessId=%s, missingDependencies=%s",
                     record.getBusinessId(), missingDependencies);
             throw new DataProcessingService.DependencyNotReadyException(message, missingDependencies);
         }
+
+        // 转换为Object类型的Map
+        Map<String, Object> dependencies = new HashMap<>();
+        dependencyRecords.forEach((key, value) -> dependencies.put(key, value));
 
         log.debug("所有依赖数据已解析: businessId={}, dependencyCount={}", 
                  record.getBusinessId(), dependencies.size());
@@ -76,7 +89,7 @@ public class DependencyResolver {
     public void cacheDependencyData(String dependencyId, Object data, long expireSeconds) {
         try {
             String key = DEPENDENCY_PREFIX + dependencyId;
-            redisUtil.setex(key, data, expireSeconds);
+            redisUtil.setex(key, data, (int) expireSeconds);
             log.debug("缓存依赖数据: dependencyId={}", dependencyId);
         } catch (Exception e) {
             log.error("缓存依赖数据失败: dependencyId={}", dependencyId, e);

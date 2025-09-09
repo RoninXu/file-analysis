@@ -1,5 +1,6 @@
 package com.ronin.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ronin.model.DataRecord;
 import com.ronin.util.RedisUtil;
 import org.slf4j.Logger;
@@ -35,6 +36,8 @@ public class DataProcessingService {
 
     @Autowired
     private BatchStorageService batchStorageService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public void processDataRecord(DataRecord record) {
         try {
@@ -90,7 +93,7 @@ public class DataProcessingService {
             errorData.put("originalData", record);
             errorData.put("timestamp", System.currentTimeMillis());
 
-            String errorJson = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(errorData);
+            String errorJson = objectMapper.writeValueAsString(errorData);
             
             stringKafkaTemplate.send("error-handling", record.getBusinessId(), errorJson);
             
@@ -122,7 +125,6 @@ public class DataProcessingService {
     public void updateTaskStatus(String statusMessage) {
         try {
             // 解析状态消息 (假设是JSON格式)
-            com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
             Map<String, Object> statusData = objectMapper.readValue(statusMessage, Map.class);
 
             String taskId = (String) statusData.get("taskId");
