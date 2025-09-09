@@ -1,0 +1,122 @@
+# 生产环境配置
+server:
+  port: 8080
+
+spring:
+  # 数据库配置
+  datasource:
+    master:
+      jdbc-url: jdbc:mysql://${DB_MASTER_HOST}:3306/file_analysis?useUnicode=true&characterEncoding=utf8&useSSL=true&serverTimezone=Asia/Shanghai
+      username: ${DB_USERNAME}
+      password: ${DB_PASSWORD}
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 30
+        minimum-idle: 10
+        idle-timeout: 600000
+        connection-timeout: 30000
+        max-lifetime: 1800000
+    slave:
+      jdbc-url: jdbc:mysql://${DB_SLAVE_HOST}:3306/file_analysis?useUnicode=true&characterEncoding=utf8&useSSL=true&serverTimezone=Asia/Shanghai
+      username: ${DB_USERNAME}
+      password: ${DB_PASSWORD}
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 30
+        minimum-idle: 10
+        idle-timeout: 600000
+        connection-timeout: 30000
+        max-lifetime: 1800000
+
+  # Redis配置
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD}
+      database: 0
+      timeout: 5000ms
+      lettuce:
+        pool:
+          max-active: 50
+          max-idle: 20
+          min-idle: 10
+
+  # Kafka配置
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 10
+      batch-size: 32768
+      buffer-memory: 67108864
+      compression-type: lz4
+    consumer:
+      group-id: file-analysis-prod-group
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 2000
+      session-timeout-ms: 30000
+      properties:
+        spring.json.trusted.packages: com.ronin.model
+
+# AWS S3配置
+aws:
+  s3:
+    bucket-name: ${S3_BUCKET_NAME}
+    region: ${AWS_REGION}
+    access-key: ${AWS_ACCESS_KEY}
+    secret-key: ${AWS_SECRET_KEY}
+
+# MyBatis配置
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.ronin.model
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: true
+    lazy-loading-enabled: true
+    default-statement-timeout: 30
+
+# Redisson配置
+redisson:
+  address: redis://${REDIS_HOST}:${REDIS_PORT:6379}
+  password: ${REDIS_PASSWORD}
+  database: 0
+  connection-pool-size: 30
+  connection-minimum-idle-size: 10
+  timeout: 5000
+  retry-attempts: 3
+  retry-interval: 1500
+
+# 业务配置 - 生产环境优化
+business:
+  file-processing:
+    batch-size: 2000
+    max-retry-count: 5
+    retry-delay: 10m
+    max-file-size: 1GB
+    supported-formats: [xlsx, xls]
+    
+  thread-pool:
+    core-size: 20
+    max-size: 100
+    queue-capacity: 2000
+    keep-alive: 120s
+
+logging:
+  level:
+    root: WARN
+    com.ronin: INFO
+    org.springframework.kafka: ERROR
+    org.springframework.data.redis: ERROR
+  file:
+    name: logs/file-analysis.log
+    max-size: 500MB
+    max-history: 90
+  pattern:
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%logger{50}] [%X{traceId}] - %msg%n"

@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: file-analysis-system
+  profiles:
+    active: dev
+  
+  servlet:
+    multipart:
+      max-file-size: 500MB
+      max-request-size: 500MB
+
+# 公共配置
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+# API文档配置
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    display-request-duration: true
+    groups-order: DESC
+
+# 业务配置
+business:
+  file-processing:
+    batch-size: 1000
+    max-retry-count: 3
+    retry-delay: 5m
+    max-file-size: 500MB
+    supported-formats: [xlsx, xls]
+    
+  thread-pool:
+    core-size: 10
+    max-size: 50
+    queue-capacity: 1000
+    keep-alive: 60s
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%logger{36}] - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%logger{36}] - %msg%n"
+  level:
+    root: INFO
+    com.ronin: DEBUG

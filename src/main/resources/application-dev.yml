@@ -1,0 +1,99 @@
+# 开发环境配置
+server:
+  port: 8080
+
+spring:
+  # 数据库配置
+  datasource:
+    master:
+      jdbc-url: jdbc:mysql://localhost:3306/file_analysis_dev?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+      username: root
+      password: root123
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 10
+        minimum-idle: 5
+        idle-timeout: 300000
+        connection-timeout: 20000
+    slave:
+      jdbc-url: jdbc:mysql://localhost:3307/file_analysis_dev?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+      username: root
+      password: root123
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 10
+        minimum-idle: 5
+        idle-timeout: 300000
+        connection-timeout: 20000
+
+  # Redis配置
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: 
+      database: 0
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 10
+          min-idle: 5
+
+  # Kafka配置
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: 1
+      retries: 3
+      batch-size: 16384
+      buffer-memory: 33554432
+    consumer:
+      group-id: file-analysis-dev-group
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 500
+      properties:
+        spring.json.trusted.packages: com.ronin.model
+
+# AWS S3配置
+aws:
+  s3:
+    bucket-name: file-analysis-dev-bucket
+    region: us-east-1
+    access-key: your-dev-access-key
+    secret-key: your-dev-secret-key
+    endpoint: http://localhost:9000  # 使用MinIO作为开发环境S3
+
+# MyBatis配置
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.ronin.model
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: true
+    lazy-loading-enabled: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+# Redisson配置
+redisson:
+  address: redis://localhost:6379
+  password: 
+  database: 0
+  connection-pool-size: 10
+  connection-minimum-idle-size: 5
+  timeout: 3000
+
+logging:
+  level:
+    com.ronin: DEBUG
+    org.springframework.kafka: DEBUG
+    org.springframework.data.redis: DEBUG
+  file:
+    name: logs/file-analysis-dev.log
+    max-size: 100MB
+    max-history: 7

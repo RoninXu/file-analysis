@@ -1,0 +1,97 @@
+# 测试环境配置
+server:
+  port: 8080
+
+spring:
+  # 数据库配置
+  datasource:
+    master:
+      jdbc-url: jdbc:mysql://test-db-master:3306/file_analysis_test?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+      username: ${DB_USERNAME:test_user}
+      password: ${DB_PASSWORD:test_pass}
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 15
+        minimum-idle: 5
+        idle-timeout: 300000
+        connection-timeout: 20000
+    slave:
+      jdbc-url: jdbc:mysql://test-db-slave:3306/file_analysis_test?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+      username: ${DB_USERNAME:test_user}
+      password: ${DB_PASSWORD:test_pass}
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      hikari:
+        maximum-pool-size: 15
+        minimum-idle: 5
+        idle-timeout: 300000
+        connection-timeout: 20000
+
+  # Redis配置
+  data:
+    redis:
+      host: ${REDIS_HOST:test-redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: 1
+      timeout: 5000ms
+      lettuce:
+        pool:
+          max-active: 30
+          max-idle: 15
+          min-idle: 5
+
+  # Kafka配置
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:test-kafka:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 5
+      batch-size: 16384
+      buffer-memory: 33554432
+    consumer:
+      group-id: file-analysis-test-group
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 1000
+      properties:
+        spring.json.trusted.packages: com.ronin.model
+
+# AWS S3配置
+aws:
+  s3:
+    bucket-name: ${S3_BUCKET_NAME:file-analysis-test-bucket}
+    region: ${AWS_REGION:us-east-1}
+    access-key: ${AWS_ACCESS_KEY:}
+    secret-key: ${AWS_SECRET_KEY:}
+
+# MyBatis配置
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.ronin.model
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: true
+    lazy-loading-enabled: true
+
+# Redisson配置
+redisson:
+  address: redis://${REDIS_HOST:test-redis}:${REDIS_PORT:6379}
+  password: ${REDIS_PASSWORD:}
+  database: 1
+  connection-pool-size: 15
+  connection-minimum-idle-size: 5
+  timeout: 5000
+
+logging:
+  level:
+    com.ronin: INFO
+    org.springframework.kafka: WARN
+    org.springframework.data.redis: WARN
+  file:
+    name: logs/file-analysis-test.log
+    max-size: 100MB
+    max-history: 30
