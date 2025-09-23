@@ -1,0 +1,256 @@
+# 监控和运维相关配置
+monitoring:
+  enabled: true
+  
+  # 指标收集配置
+  metrics:
+    enabled: true
+    collection:
+      interval: 60s # 指标收集间隔
+      detailed-interval: 5m # 详细指标收集间隔
+    performance:
+      track-method-execution: true
+      track-database-operations: true
+      track-cache-operations: true
+      track-mq-operations: true
+
+  # 健康检查配置
+  health:
+    enabled: true
+    cache-duration: 30s # 健康检查缓存时间
+    checks:
+      database: true
+      redis: true
+      disk: true
+      memory: true
+      threads: true
+
+  # 日志配置
+  logging:
+    structured: true
+    async: true
+    level:
+      business: INFO
+      system: INFO
+      performance: INFO
+      security: WARN
+      audit: INFO
+      error: ERROR
+
+# 告警配置
+alert:
+  enabled: true
+  
+  # 邮件告警配置
+  email:
+    enabled: false # 设置为true并配置邮件服务器来启用邮件告警
+    from: noreply@fileanalysis.com
+    to: 
+      - admin@fileanalysis.com
+      - ops@fileanalysis.com
+    subject-prefix: "[文件分析系统告警]"
+    min-level: HIGH # 最低告警级别：LOW, MEDIUM, HIGH, CRITICAL
+  
+  # 系统资源监控阈值
+  system:
+    memory:
+      threshold: 85.0 # 内存使用率阈值（百分比）
+    disk:
+      threshold: 90.0 # 磁盘使用率阈值（百分比）
+    cpu:
+      threshold: 80.0 # CPU使用率阈值（百分比）
+    threads:
+      threshold: 1000 # 线程数量阈值
+
+# Spring Actuator配置
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "*" # 暴露所有端点
+      base-path: /actuator
+      cors:
+        allowed-origins: "*"
+        allowed-methods: "GET,POST"
+    jmx:
+      exposure:
+        include: "*"
+  
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+      probes:
+        enabled: true
+    metrics:
+      enabled: true
+    prometheus:
+      enabled: true
+    info:
+      enabled: true
+    
+  # 健康检查指示器
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+    diskspace:
+      enabled: true
+      threshold: 10GB # 磁盘空间最低阈值
+    
+  # 指标导出配置
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+        step: 60s
+        descriptions: true
+      simple:
+        enabled: false
+    distribution:
+      percentiles-histogram:
+        "[http.server.requests]": true
+        "[jdbc.connections.active]": true
+      percentiles:
+        "[http.server.requests]": 0.5,0.9,0.95,0.99,0.999
+        "[jdbc.connections.active]": 0.5,0.9,0.95,0.99
+    web:
+      server:
+        auto-time-requests: true
+    system:
+      diskspace:
+        paths: ["/", "/tmp"]
+  
+  # 应用信息
+  info:
+    git:
+      mode: full
+    build:
+      enabled: true
+    java:
+      enabled: true
+    os:
+      enabled: true
+
+# 日志配置
+logging:
+  level:
+    com.ronin: INFO
+    com.ronin.monitoring: DEBUG
+    com.ronin.alert: INFO
+    com.ronin.health: INFO
+    com.ronin.logging: DEBUG
+    org.springframework.kafka: WARN
+    org.springframework.data.redis: WARN
+    com.zaxxer.hikari: WARN
+    io.micrometer: WARN
+  
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] [%logger{36}] - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-}] [%logger{36}] - %msg%n"
+  
+  file:
+    name: logs/file-analysis.log
+    max-size: 100MB
+    max-history: 30
+    total-size-cap: 3GB
+  
+  logback:
+    rollingpolicy:
+      clean-history-on-start: true
+      max-file-size: 100MB
+      max-history: 30
+      total-size-cap: 3GB
+
+# 业务监控配置
+business:
+  monitoring:
+    enabled: true
+    collect-interval: 60s # 业务指标收集间隔
+    detailed-collect-interval: 5m # 详细业务指标收集间隔
+    
+    # 任务执行监控
+    task:
+      execution-timeout-alert: 2h # 任务执行超时告警时间
+      stuck-detection-interval: 10m # 卡住任务检测间隔
+      performance-tracking: true
+    
+    # 文件处理监控
+    file:
+      processing-rate-alert: 10 # 每分钟处理文件数低于此值时告警
+      success-rate-threshold: 95.0 # 文件处理成功率阈值（百分比）
+      large-file-threshold: 100MB # 大文件阈值
+    
+    # 数据处理监控
+    data:
+      processing-rate-alert: 1000 # 每分钟处理记录数低于此值时告警
+      success-rate-threshold: 98.0 # 数据处理成功率阈值（百分比）
+      batch-size-alert: 500 # 批处理大小低于此值时告警
+
+# 性能监控配置
+performance:
+  monitoring:
+    enabled: true
+    
+    # 方法执行时间监控
+    method-timing:
+      enabled: true
+      slow-threshold: 5s # 慢方法执行时间阈值
+      
+    # 数据库操作监控
+    database:
+      enabled: true
+      slow-query-threshold: 1s # 慢查询时间阈值
+      connection-pool-monitoring: true
+      
+    # 缓存操作监控
+    cache:
+      enabled: true
+      hit-rate-threshold: 80.0 # 缓存命中率阈值（百分比）
+      slow-operation-threshold: 100ms # 慢缓存操作时间阈值
+      
+    # 消息队列监控
+    mq:
+      enabled: true
+      consumer-lag-threshold: 1000 # 消费者延迟阈值
+      processing-time-threshold: 30s # 消息处理时间阈值
+
+# AOP配置
+aop:
+  auto: true
+  proxy-target-class: true
+
+# 异步处理配置
+async:
+  monitoring:
+    core-pool-size: 2
+    max-pool-size: 10
+    queue-capacity: 100
+    keep-alive: 60s
+    thread-name-prefix: "Monitor-"
+    
+# 邮件配置（如果启用邮件告警）
+spring:
+  mail:
+    host: smtp.example.com
+    port: 587
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          ssl:
+            trust: smtp.example.com
+    default-encoding: UTF-8
+    
+# 定时任务配置
+scheduling:
+  monitoring:
+    enabled: true
+    pool-size: 5
+    thread-name-prefix: "MonitorScheduling-"

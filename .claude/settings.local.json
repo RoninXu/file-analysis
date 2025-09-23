@@ -1,7 +1,17 @@
 {
   "permissions": {
     "allow": [
-      "Bash(dir:*)"
+      "Bash(dir:*)",
+      "Bash(tree:*)",
+      "Bash(git add:*)",
+      "Bash(mvn clean:*)",
+      "Bash(mvn compiler:compile:*)",
+      "Bash(javac:*)",
+      "Bash(mvn:*)",
+      "Bash(timeout 10s mvn dependency:resolve:*)",
+      "Bash(mv:*)",
+      "Bash(git rm:*)",
+      "Bash(git commit:*)"
     ],
     "deny": [],
     "ask": []
